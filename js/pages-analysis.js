@@ -110,8 +110,10 @@ function perfRating(acc) {
   return Math.round(clamp(100 + 2700 * Math.pow((acc - 40) / 60, 2.2), 100, 3000) / 25) * 25;
 }
 
-function evalGraphSVG(evals, current) {
+function evalGraphSVG(evals, current, classes) {
   const W = 300, H = 80, n = evals.length;
+  const dots = classes ? classes.map((c, i) => ['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder'].includes(c) && evals[i + 1]
+    ? `<circle cx="${(n < 2 ? 0 : (i + 1) / (n - 1) * W).toFixed(1)}" cy="${(H - winPct(evals[i + 1].white, evals[i + 1].mate) / 100 * H).toFixed(1)}" r="2.6" fill="${CLASSIF[c].color}" stroke="#262522" stroke-width=".8" class="eg-dot"/>` : '').join('') : '';
   if (n < 2) return '';
   const x = i => i / (n - 1) * W;
   const y = e => H - winPct(e.white, e.mate) / 100 * H;
@@ -121,7 +123,7 @@ function evalGraphSVG(evals, current) {
   const cx = current >= 0 && current < n ? x(current) : null;
   let rects = '';
   for (let i = 0; i < n; i++) rects += `<rect x="${(x(i) - W / (n - 1) / 2).toFixed(1)}" y="0" width="${(W / (n - 1)).toFixed(1)}" height="${H}" fill="transparent" data-ply="${i - 1}"/>`;
-  return `<svg class="eval-graph" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><rect x="0" y="0" width="${W}" height="${H}" class="eg-bg"/><path d="${d}" class="eg-white"/><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="eg-mid"/>${cx !== null ? `<line x1="${cx}" x2="${cx}" y1="0" y2="${H}" class="eg-cur"/>` : ''}${rects}</svg>`;
+  return `<svg class="eval-graph" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><rect x="0" y="0" width="${W}" height="${H}" class="eg-bg"/><path d="${d}" class="eg-white"/><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="eg-mid"/>${cx !== null ? `<line x1="${cx}" x2="${cx}" y1="0" y2="${H}" class="eg-cur"/>` : ''}${dots}${rects}</svg>`;
 }
 
 function pvToSan(fen, moves, pv, max = 8) {
@@ -309,7 +311,7 @@ function renderReview(app, args) {
         <div class="player-bar bottom"></div>
       </div>
       <div class="side-panel review-panel">
-        <div class="rv-head"><h2>📊 Partieanalyse</h2><div class="muted small">${fmtDateTime(g.date)} · ${g.result} · ${esc(g.reason || '')}${g.opening ? ' · ' + esc(g.opening) : ''}</div></div>
+        <div class="rv-head"><a class="rv-back" href="#archive" title="Zurück zum Archiv">${ICONS.prev}</a><div class="rv-title">${ICONS.star}<h2>Partieanalyse</h2></div><div class="muted small rv-sub">${fmtDateTime(g.date)} · ${g.result} · ${esc(g.reason || '')}${g.opening ? ' · ' + esc(g.opening) : ''}</div></div>
         <div class="rv-body"></div>
       </div>
     </div>`;
@@ -342,26 +344,42 @@ function renderReview(app, args) {
         const c = CLASSIF[cls];
         if (c) board.setBadge(g.moves[cur].slice(2, 4), clsIconSVG(cls), 'cls-badge');
         const best = rv.evals[cur].best;
-        if (best && best !== g.moves[cur] && !['book', 'forced'].includes(cls)) board.setAutoArrows([{ from: best.slice(0, 2), to: best.slice(2, 4), color: 'green' }]);
+        const next = rv.evals[cur + 1] && rv.evals[cur + 1].best;
+        if (showMode === 'best' && best && best !== g.moves[cur]) board.setAutoArrows([{ from: best.slice(0, 2), to: best.slice(2, 4), color: 'green' }]);
+        else if (showMode === 'explain' && next) board.setAutoArrows([{ from: next.slice(0, 2), to: next.slice(2, 4), color: 'best' }]);
         else board.setAutoArrows([]);
       } else { board.setBadge(null); board.setAutoArrows([]); }
       renderPanel();
     }
   }
 
-  function commentHTML() {
-    if (cur < 0) return `<div class="comment"><div class="comment-main"><b>Startstellung.</b> Nutze die Pfeile unten oder die Pfeiltasten, um durch die Partie zu gehen.</div></div>`;
-    const cls = rv.classes[cur], c = CLASSIF[cls];
-    const san = g.sans[cur];
-    const col = ((startColor === 'w') === (cur % 2 === 0)) ? 'w' : 'b';
-    const E0 = rv.evals[cur], E1 = rv.evals[cur + 1];
-    let txt = `${clsIconHTML(cls)} <b>${figurine(san, col)}</b> ist ${{ brilliant: 'brillant!', great: 'ein großartiger Zug!', best: 'der beste Zug.', excellent: 'exzellent.', good: 'gut.', book: 'ein Theoriezug.', forced: 'erzwungen.', inaccuracy: 'eine Ungenauigkeit.', mistake: 'ein Fehler.', miss: 'eine verpasste Chance.', blunder: 'ein Patzer.' }[cls]}`;
-    let more = '';
-    if (E0.best && E0.best !== g.moves[cur] && !['book', 'forced', 'best'].includes(cls)) {
-      const pv = pvToSan(g.startFen, g.moves.slice(0, cur), E0.pv && E0.pv.length ? E0.pv : [E0.best], 5);
-      more = `<div class="best-line">Bester Zug war: ${pv} <span class="muted">(${fmtEval(E0.white, E0.mate)})</span></div>`;
+  let showMode = null; // null | 'explain' | 'best'
+  const KEY_CLS = ['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+  const playerCol = g.mode === 'local' ? null : g.color;
+
+  /** Inhalt der Coach-Sprechblase */
+  function coachBubbleHTML() {
+    if (cur < 0) {
+      const pc = playerCol || 'w';
+      const pr = perfRating(rv.acc[pc]);
+      const order = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+      const counts = order.filter(k => rv.counts[pc][k]).map(k => `<span class="cb-count" title="${CLASSIF[k].name}">${clsIconHTML(k)}${rv.counts[pc][k]}</span>`).join('');
+      return `<div class="cb-top"><b>Partie-Übersicht</b></div>
+        <div class="cb-text">Genauigkeit: <b>${names.w}</b> ${rv.acc.w !== null ? rv.acc.w.toFixed(1) + ' %' : '–'} · <b>${names.b}</b> ${rv.acc.b !== null ? rv.acc.b.toFixed(1) + ' %' : '–'}${pr && playerCol ? ` · geschätzte Stärke <b>${pr}</b>` : ''}</div>
+        <div class="cb-counts">${counts}</div>`;
     }
-    return `<div class="comment cls-${cls}"><div class="comment-main">${txt}<span class="comment-eval">${fmtEval(E1.white, E1.mate)}</span></div>${more}</div>`;
+    const cls = rv.classes[cur];
+    const E0 = rv.evals[cur], E1 = rv.evals[cur + 1];
+    const pos = new Chess.Position(fens[cur]);
+    const moverCol = pos.turn === Chess.WHITE ? 'w' : 'b';
+    const exp = explainMove(pos, g.moves[cur], E0, E1, cls, playerCol ? moverCol === playerCol : false);
+    let body = exp.text;
+    if (showMode === 'best') body = exp.best;
+    if (showMode === 'explain') {
+      const line = E1 && E1.pv && E1.pv.length ? pvToSan(g.startFen, g.moves.slice(0, cur + 1), E1.pv, 6) : '';
+      body = `${exp.text}${line ? `<div class="cb-line">Mögliche Fortsetzung: ${line}</div>` : ''}`;
+    }
+    return `<div class="cb-top">${clsIconHTML(cls)}<b>${figurine(exp.title.split(' ')[0], moverCol)}</b>&nbsp;${esc(exp.title.split(' ').slice(1).join(' '))}<span class="comment-eval">${fmtEval(E1.white, E1.mate)}</span></div><div class="cb-text">${body}</div>`;
   }
 
   // Feste Struktur: wird nur einmal aufgebaut, danach nur Inhalte aktualisiert
@@ -370,38 +388,35 @@ function renderReview(app, args) {
     const body = $('.rv-body', app);
     if (!built) {
       built = true;
-      const order = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
-      const playerCol = g.mode === 'local' ? 'w' : g.color;
-      const pr = perfRating(rv.acc[playerCol]);
       body.innerHTML = `
-        <div class="rv-comment"></div>
-        <div class="acc-summary">
-          <div class="acc-col">${avs.w}<div class="acc-name">${names.w}</div><div class="acc-val">${rv.acc.w !== null ? rv.acc.w.toFixed(1) : '–'}</div></div>
-          <div class="acc-mid"></div>
-          <div class="acc-col">${avs.b}<div class="acc-name">${names.b}</div><div class="acc-val">${rv.acc.b !== null ? rv.acc.b.toFixed(1) : '–'}</div></div>
+        <div class="rv-coach">${avatarHTML(COACH.avatar, COACH.color, 'coach')}<div class="coach-bubble"></div></div>
+        <div class="rv-actions">
+          <button class="btn secondary" data-a="explain">${ICONS.bulb} Erklären</button>
+          <button class="btn secondary" data-a="best">${ICONS.star} Am besten</button>
+          <button class="btn secondary" data-a="nextkey">${ICONS.next} Nächste</button>
         </div>
-        ${g.mode !== 'local' && pr ? `<div class="perf">Geschätzte Spielstärke: <b>${pr}</b></div>` : ''}
-        <div class="cls-grid">${order.map(k => `<div class="cg-row"><span class="ct-n">${rv.counts.w[k] || 0}</span>${clsIconHTML(k)}<span class="cg-name">${CLASSIF[k].name}</span><span class="ct-n">${rv.counts.b[k] || 0}</span></div>`).join('')}</div>
         <div class="movelist">${moveListHTML(g.sans.map(s => ({ san: s })), cur, startColor, st0.fullmove, rv.classes)}</div>
-        <div class="gp-toolbar rv-toolbar">
-          <div class="tb-left">
-            <button class="tb-btn" data-a="flip" title="Brett drehen (F)">${ICONS.flip}</button>
-            <button class="tb-btn" data-a="analysis" title="Im Analyse-Brett öffnen">🔍</button>
-            <button class="tb-btn" data-a="deep" title="Gründlicher analysieren">🔬</button>
-            <button class="tb-btn" data-a="pgn" title="PGN kopieren">${ICONS.copy}</button>
-            ${g.mode === 'bot' ? `<button class="tb-btn" data-a="rematch" title="Nochmal gegen ${esc(g.botName)}">↻</button>` : ''}
-          </div>
-          <div class="tb-right">
-            <button class="tb-btn" data-nav="first" title="Anfang (↑)">${ICONS.first}</button>
-            <button class="tb-btn" data-nav="prev" title="Zurück (←)">${ICONS.prev}</button>
-            <button class="tb-btn" data-nav="next" title="Vor (→)">${ICONS.next}</button>
-            <button class="tb-btn" data-nav="last" title="Ende (↓)">${ICONS.last}</button>
-          </div>
+        <div class="rv-graph"></div>
+        <div class="rv-nav">
+          <button class="nav-big" data-nav="first" title="Anfang (↑)">${ICONS.first}</button>
+          <button class="nav-big" data-nav="prev" title="Zurück (←)">${ICONS.prev}</button>
+          <button class="nav-big" data-nav="play" title="Automatisch abspielen">${PLAY_ICON}</button>
+          <button class="nav-big" data-nav="next" title="Vor (→)">${ICONS.next}</button>
+          <button class="nav-big" data-nav="last" title="Ende (↓)">${ICONS.last}</button>
+        </div>
+        <div class="rv-tools">
+          <button class="rv-tool" data-a="flip" title="Brett drehen (F)">${ICONS.flip} Drehen</button>
+          <button class="rv-tool" data-a="analysis" title="Im Analyse-Brett öffnen">🔍 Analyse</button>
+          <button class="rv-tool" data-a="deep" title="Gründlicher analysieren">🔬 Genauer</button>
+          <button class="rv-tool" data-a="pgn" title="PGN kopieren">${ICONS.copy} PGN</button>
+          ${g.mode === 'bot' || g.mode === 'coach' ? `<button class="rv-tool" data-a="rematch" title="Nochmal spielen">↻ Revanche</button>` : ''}
         </div>`;
       wire(body);
     }
-    $('.rv-comment', body).innerHTML = commentHTML();
-    $('.acc-mid', body).innerHTML = evalGraphSVG(rv.evals, cur + 1);
+    $('.coach-bubble', body).innerHTML = coachBubbleHTML();
+    $$('[data-a=explain],[data-a=best]', body).forEach(b => b.classList.toggle('on', b.dataset.a === showMode));
+    $('.rv-graph', body).innerHTML = evalGraphSVG(rv.evals, cur + 1, rv.classes);
+    $('[data-nav=play]', body).innerHTML = autoTimer ? PAUSE_ICON : PLAY_ICON;
     $$('.eval-graph rect[data-ply]', body).forEach(el => el.onclick = () => { cur = clamp(+el.dataset.ply, -1, g.moves.length - 1); show(false); });
     const ml = $('.movelist', body);
     $$('.mv.cur', ml).forEach(x => x.classList.remove('cur'));
@@ -414,7 +429,7 @@ function renderReview(app, args) {
   }
 
   function wire(body) {
-    $$('.mv[data-ply]', body).forEach(el => el.onclick = () => { cur = +el.dataset.ply; show(false); });
+    $$('.mv[data-ply]', body).forEach(el => el.onclick = () => { stopAuto(); showMode = null; cur = +el.dataset.ply; show(false); });
     $$('[data-nav]', body).forEach(b => b.onclick = () => nav(b.dataset.nav));
     $$('[data-a]', body).forEach(b => b.onclick = () => {
       const a = b.dataset.a;
@@ -422,11 +437,35 @@ function renderReview(app, args) {
       if (a === 'analysis') Router.go(`analysis/game/${g.id}/${cur}`);
       if (a === 'pgn') copyText(buildPgn(g));
       if (a === 'deep') analyze(1200);
-      if (a === 'rematch') startNewGame({ mode: 'bot', botId: g.botId, color: g.color, tc: g.tc, rated: g.rated });
+      if (a === 'rematch') {
+        if (g.mode === 'coach') startNewGame({ mode: 'coach', coachElo: g.botElo, color: g.color, tc: 'none', rated: false });
+        else startNewGame({ mode: 'bot', botId: g.botId, color: g.color, tc: g.tc, rated: g.rated });
+      }
+      if (a === 'explain' || a === 'best') { showMode = showMode === a ? null : a; if (cur < 0) cur = 0; show(false); }
+      if (a === 'nextkey') {
+        stopAuto();
+        let j = cur + 1;
+        while (j < g.moves.length && !(KEY_CLS.includes(rv.classes[j]) && (!playerCol || true))) j++;
+        cur = Math.min(j, g.moves.length - 1);
+        showMode = null;
+        Sound.forMove(g.sans[cur]);
+        show(false);
+      }
     });
   }
 
+  let autoTimer = null;
+  function stopAuto() { if (autoTimer) { clearInterval(autoTimer); autoTimer = null; const b = $('[data-nav=play]', app); if (b) b.innerHTML = PLAY_ICON; } }
   function nav(d) {
+    if (d === 'play') {
+      if (autoTimer) { stopAuto(); return; }
+      if (cur >= g.moves.length - 1) cur = -1;
+      autoTimer = setInterval(() => { if (cur >= g.moves.length - 1) { stopAuto(); return; } nav('next'); }, 1200);
+      $('[data-nav=play]', app).innerHTML = PAUSE_ICON;
+      return;
+    }
+    if (d !== 'next') stopAuto();
+    showMode = null;
     if (d === 'first') cur = -1;
     if (d === 'prev') cur = Math.max(-1, cur - 1);
     if (d === 'next') { if (cur < g.moves.length - 1) { cur++; Sound.forMove(g.sans[cur]); } }
@@ -461,5 +500,7 @@ function renderReview(app, args) {
   show(false);
   if (rv) renderPanel();
   else analyze(g.moves.length > 120 ? 220 : 380);
-  return { destroy() { alive = false; engine.cancel(); board.destroy(); document.removeEventListener('keydown', onKey); } };
+  return { destroy() { alive = false; stopAuto(); engine.cancel(); board.destroy(); document.removeEventListener('keydown', onKey); } };
 }
+const PLAY_ICON = '<svg class="ico" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>';
+const PAUSE_ICON = '<svg class="ico" viewBox="0 0 24 24"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z" fill="currentColor"/></svg>';

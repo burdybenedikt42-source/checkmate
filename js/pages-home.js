@@ -79,7 +79,7 @@ function renderHome(app) {
             <a class="action-card" href="#coords"><span class="ac-icon">🗺️</span><div><h3>Koordinaten</h3><p>Felder blind finden · Rekord ${Math.max((d.coords || {}).w || 0, (d.coords || {}).b || 0)}</p></div></a>
             <a class="action-card" href="#profile"><span class="ac-icon">🏅</span><div><h3>Erfolge</h3><p>${Object.keys(d.achievements || {}).length} von ${ACHIEVEMENTS.length} freigeschaltet</p></div></a>
             <a class="action-card" href="#archive"><span class="ac-icon">📁</span><div><h3>Partien</h3><p>Archiv & Partie-Reviews</p></div></a>
-            <a class="action-card" href="#settings"><span class="ac-icon">🎨</span><div><h3>Aussehen</h3><p>Brett, Figuren & Zugbewertung einstellen</p></div></a>
+            <a class="action-card" href="#play/coach"><span class="ac-icon">🎓</span><div><h3>Gegen den Coach</h3><p>Coach Max erklärt dir jeden Zug</p></div></a>
           </div>
           <div class="card">
             <div class="card-head"><h3>Letzte Partien</h3><a href="#archive" class="link">Alle ansehen ➜</a></div>

@@ -34,6 +34,7 @@ class GameSession {
     this.id = uid();
     this.mode = cfg.mode;
     if (cfg.mode === 'practice') this.bot = PRACTICE_BOT;
+    else if (cfg.mode === 'coach') this.bot = Object.assign({}, COACH, { elo: cfg.coachElo || 1200 });
     else this.bot = cfg.botId ? botById(cfg.botId) : null;
     this.tc = TIME_CONTROLS.find(t => t.id === cfg.tc) || TIME_CONTROLS[TIME_CONTROLS.length - 1];
     this.cat = this.tc.cat;
@@ -116,8 +117,9 @@ class GameSession {
     for (let k = 0; k < ply; k++) p.makeMove(p.moveFromUci(this.moves[k].uci));
     return p;
   }
+  gradingOn() { return S().liveGrade || this.mode === 'coach'; }
   liveGrade() {
-    if (!S().liveGrade) return;
+    if (!this.gradingOn()) return;
     const n = this.moves.length;
     if (n >= 1 && !this.liveEvals[n - 1]) this.liveEvalAt(n - 1);
     this.liveEvalAt(n);
@@ -131,7 +133,7 @@ class GameSession {
     delete this.livePending[ply];
     // Wurde inzwischen zurückgenommen?
     if (!r || this.moves.length < ply || this.moves.slice(0, ply).map(m => m.uci).join() !== ucis.join()) return;
-    this.liveEvals[ply] = { white: r.white, mate: r.mate, best: r.move, legal: this.posAt(ply).legalMoves().length };
+    this.liveEvals[ply] = { white: r.white, mate: r.mate, best: r.move, pv: r.pv, legal: this.posAt(ply).legalMoves().length };
     this.tryGrade(ply - 1);
     this.tryGrade(ply);
   }
@@ -139,7 +141,17 @@ class GameSession {
     if (i < 0 || this.liveClasses[i] || !this.moves[i] || !this.liveEvals[i] || !this.liveEvals[i + 1]) return;
     const ucis = this.moves.slice(0, i + 1).map(m => m.uci);
     const isBook = this.startFen === Chess.START_FEN && i < Book.depth(ucis);
-    this.liveClasses[i] = gradeMove(this.posAt(i), this.moves[i].uci, this.liveEvals[i], this.liveEvals[i + 1], this.liveClasses[i - 1], isBook).cls;
+    const before = this.posAt(i);
+    const cls = this.liveClasses[i] = gradeMove(before, this.moves[i].uci, this.liveEvals[i], this.liveEvals[i + 1], this.liveClasses[i - 1], isBook).cls;
+    // Coach kommentiert die Züge des Spielers
+    if (this.mode === 'coach' && (before.turn === Chess.WHITE ? 'w' : 'b') === this.color) {
+      try {
+        const exp = explainMove(this.posAt(i), this.moves[i].uci, this.liveEvals[i], this.liveEvals[i + 1], cls, true);
+        const bad = ['mistake', 'blunder', 'miss'].includes(cls);
+        this.chat.push({ who: 'bot', text: coachComment(cls, exp), cls, ply: i, action: bad ? 'takeback' : null, t: Date.now() });
+        this.emit('chat');
+      } catch (e) { console.warn(e); }
+    }
     this.emit('grade');
     this.tryGrade(i + 1);
   }
@@ -301,7 +313,7 @@ function buildPgn(g) {
   const opp = g.mode === 'local' ? 'Spieler 2' : g.botName;
   const white = g.color === 'w' || g.mode === 'local' ? me : opp, black = g.color === 'w' || g.mode === 'local' ? opp : me;
   const tc = TIME_CONTROLS.find(t => t.id === g.tc);
-  let h = `[Event "${g.mode === 'local' ? 'Lokale Partie' : g.mode === 'practice' ? 'Übung' : (g.rated ? 'Gewertete' : 'Ungewertete') + ' Partie gegen Bot'}"]\n[Site "Check-Mate (offline)"]\n[Date "${dstr}"]\n[White "${white}"]\n[Black "${black}"]\n[Result "${g.result || '*'}"]\n`;
+  let h = `[Event "${g.mode === 'local' ? 'Lokale Partie' : g.mode === 'practice' ? 'Übung' : g.mode === 'coach' ? 'Partie gegen den Coach' : (g.rated ? 'Gewertete' : 'Ungewertete') + ' Partie gegen Bot'}"]\n[Site "Check-Mate (offline)"]\n[Date "${dstr}"]\n[White "${white}"]\n[Black "${black}"]\n[Result "${g.result || '*'}"]\n`;
   if (g.mode === 'bot') {
     if (g.color === 'w') h += `[WhiteElo "${g.ratingBefore || ''}"]\n[BlackElo "${g.botElo}"]\n`;
     else h += `[WhiteElo "${g.botElo}"]\n[BlackElo "${g.ratingBefore || ''}"]\n`;
@@ -325,7 +337,9 @@ function renderPlay(app, args) {
   const setup = Object.assign({}, Store.data.lastSetup);
   if (args[0] === 'bot' && args[1]) setup.bot = args[1];
   let fenOverride = args[0] === 'fen' ? args.slice(1).join('/') : null;
-  let tab = args[0] === 'local' ? 'local' : 'bot';
+  let tab = args[0] === 'local' ? 'local' : args[0] === 'coach' ? 'coach' : 'bot';
+  const TAB_TITLES = { bot: 'Gegen Bots spielen', local: 'Zwei Spieler', coach: 'Gegen den Coach spielen' };
+  setup.coachElo = setup.coachElo || Math.max(400, Math.min(2000, Math.round(Rating.get('classical') / 400) * 400)) || 800;
   app.innerHTML = `
     <div class="play-layout">
       <div class="play-board-col">
@@ -334,8 +348,8 @@ function renderPlay(app, args) {
         <div class="player-bar bottom"><div class="pb-left">${playerAvatar()}<div class="pb-info"><div class="pb-name">${esc(Store.data.profile.name)}</div></div></div></div>
       </div>
       <div class="side-panel play-panel">
-        <div class="play-title">${ICONS.pawn} <span>${tab === 'local' ? 'Zwei Spieler' : 'Gegen Bots spielen'}</span></div>
-        <div class="tabs"><button class="tab ${tab === 'bot' ? 'active' : ''}" data-tab="bot">🤖 Bots</button><button class="tab ${tab === 'local' ? 'active' : ''}" data-tab="local">👥 Zwei Spieler</button></div>
+        <div class="play-title">${ICONS.pawn} <span>${TAB_TITLES[tab]}</span></div>
+        <div class="tabs"><button class="tab ${tab === 'bot' ? 'active' : ''}" data-tab="bot">🤖 Bots</button><button class="tab ${tab === 'coach' ? 'active' : ''}" data-tab="coach">🎓 Coach</button><button class="tab ${tab === 'local' ? 'active' : ''}" data-tab="local">👥 2 Spieler</button></div>
         <div class="bot-hero"></div>
         <div class="play-content"></div>
       </div>
@@ -348,6 +362,11 @@ function renderPlay(app, args) {
     if (tab === 'local') {
       hero.innerHTML = `<div class="gp-bot"><span class="avatar xl" style="background:#4d6b3a">👥</span><div class="gp-bot-info"><div class="gp-bot-name">Zwei Spieler</div><div class="bubble">Spielt abwechselnd an einem Gerät.</div></div></div>`;
       top.innerHTML = `<div class="pb-left">${avatarHTML('👤', '#555')}<div class="pb-info"><div class="pb-name">Spieler 2</div></div></div>`;
+      return;
+    }
+    if (tab === 'coach') {
+      hero.innerHTML = `<div class="gp-bot">${avatarHTML(COACH.avatar, COACH.color, 'xl')}<div class="gp-bot-info"><div class="gp-bot-name">${COACH.name} <span class="muted">(${setup.coachElo})</span></div><div class="bubble">Spiel gegen mich! Nach jedem deiner Züge sage ich dir, wie gut er war – und warum.</div></div></div>`;
+      top.innerHTML = `<div class="pb-left">${avatarHTML(COACH.avatar, COACH.color)}<div class="pb-info"><div class="pb-name">${COACH.name} <span class="pb-rating">(${setup.coachElo})</span><span class="pb-flag bot-tag">COACH</span></div></div></div>`;
       return;
     }
     const b = botById(setup.bot);
@@ -403,6 +422,29 @@ function renderPlay(app, args) {
     $('#autoflip', content).onchange = e => setup.autoFlip = e.target.checked;
     $('.play-btn', content).onclick = () => start();
   }
+  function renderCoachTab() {
+    content.innerHTML = `<div class="play-options coach-options">
+      <p class="muted">Coach Max spielt gegen dich und kommentiert jeden deiner Züge: ob er gut war, warum – und bei Fehlern darfst du ihn zurücknehmen. Tipps sind jederzeit erlaubt. Ungewertet.</p>
+      <div class="opt-label">Stärke des Coachs</div>
+      <div class="chips">${COACH_LEVELS.map(l => `<button class="chip ${l.elo === setup.coachElo ? 'sel' : ''}" data-ce="${l.elo}">${l.name} <span class="muted">${l.elo}</span></button>`).join('')}</div>
+      <div class="opt-label">Farbe</div>
+      <div class="seg color-seg">
+        <button data-color="w" class="${setup.color === 'w' ? 'sel' : ''}"><span class="piece w">♚</span> Weiß</button>
+        <button data-color="random" class="${setup.color === 'random' ? 'sel' : ''}">🎲 Zufall</button>
+        <button data-color="b" class="${setup.color === 'b' ? 'sel' : ''}"><span class="piece b">♚</span> Schwarz</button>
+      </div>
+      <div class="coach-feats">
+        <div>${clsIconHTML('best')} Bewertung jedes Zugs</div>
+        <div>${clsIconHTML('great')} Erklärung, warum</div>
+        <div>${clsIconHTML('mistake')} Fehler zurücknehmen</div>
+        <div>${clsIconHTML('book')} Tipps jederzeit</div>
+      </div>
+      <button class="btn big play-btn">Mit Coach spielen</button></div>`;
+    $$('[data-ce]', content).forEach(el => el.onclick = () => { setup.coachElo = +el.dataset.ce; renderCoachTab(); renderHero(); });
+    $$('[data-color]', content).forEach(el => el.onclick = () => { setup.color = el.dataset.color; renderCoachTab(); updatePreview(); });
+    $('.play-btn', content).onclick = () => start();
+  }
+  function renderTab() { tab === 'bot' ? renderBotTab() : tab === 'coach' ? renderCoachTab() : renderLocalTab(); }
   function updatePreview() { $('.play-preview', app).innerHTML = miniBoardHTML(fenOverride || Chess.START_FEN, setup.color === 'b' ? 'b' : 'w'); }
 
   async function start() {
@@ -412,12 +454,13 @@ function renderPlay(app, args) {
     const color = tab === 'local' ? 'w' : setup.color === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : setup.color;
     let startFen = fenOverride || null;
     if (startFen) { try { new Chess.Position(startFen); } catch (e) { toast('Ungültige Stellung'); return; } }
+    if (tab === 'coach') { startNewGame({ mode: 'coach', coachElo: setup.coachElo, color, tc: 'none', rated: false, startFen }); return; }
     startNewGame({ mode: tab === 'local' ? 'local' : 'bot', botId: setup.bot, color, tc: setup.tc, rated: tab === 'bot' && setup.rated && !startFen, startFen, autoFlip: setup.autoFlip });
   }
 
-  $$('.tab', app).forEach(t => t.onclick = () => { tab = t.dataset.tab; $('.play-title span', app).textContent = tab === 'local' ? 'Zwei Spieler' : 'Gegen Bots spielen'; $$('.tab', app).forEach(x => x.classList.toggle('active', x === t)); renderHero(); tab === 'bot' ? renderBotTab() : renderLocalTab(); });
+  $$('.tab', app).forEach(t => t.onclick = () => { tab = t.dataset.tab; $('.play-title span', app).textContent = TAB_TITLES[tab]; $$('.tab', app).forEach(x => x.classList.toggle('active', x === t)); renderHero(); renderTab(); });
   renderHero();
-  tab === 'bot' ? renderBotTab() : renderLocalTab();
+  renderTab();
 }
 
 async function ensureNoRunningGame() {
@@ -564,7 +607,7 @@ function renderGame(app) {
   /** Bewertungssymbol des gerade angezeigten Zugs auf dem Zielfeld */
   function updateBadge() {
     const idx = viewPly === null ? s.moves.length - 1 : viewPly;
-    const cls = S().liveGrade && idx >= 0 ? s.liveClasses[idx] : null;
+    const cls = s.gradingOn() && idx >= 0 ? s.liveClasses[idx] : null;
     if (cls && CLASSIF[cls]) board.setBadge(s.moves[idx].to, clsIconSVG(cls), 'cls-badge');
     else board.setBadge(null);
   }
@@ -579,7 +622,7 @@ function renderGame(app) {
     const cur = viewPly === null ? s.moves.length - 1 : viewPly;
     const p = new Chess.Position(s.startFen);
     const ml = $('.movelist', app);
-    ml.innerHTML = moveListHTML(s.moves, cur, p.turn === Chess.WHITE ? 'w' : 'b', p.fullmove, S().liveGrade ? s.liveClasses : null);
+    ml.innerHTML = moveListHTML(s.moves, cur, p.turn === Chess.WHITE ? 'w' : 'b', p.fullmove, s.gradingOn() ? s.liveClasses : null);
     const c = $('.mv.cur', ml); if (c) c.scrollIntoView({ block: 'nearest' }); else ml.scrollTop = ml.scrollHeight;
     $$('.mv[data-ply]', ml).forEach(el => el.onclick = () => { setView(+el.dataset.ply); });
     const name = s.startFen === Chess.START_FEN ? Book.name(s.moves.map(m => m.uci)) : null;
@@ -596,7 +639,7 @@ function renderGame(app) {
       const who = s.mode === 'local' ? (s.turn === 'w' ? 'Weiß' : 'Schwarz') + ' ist am Zug' : s.isPlayerTurn() ? 'Du bist am Zug' : `${s.bot.name} ist am Zug`;
       txt = `<div class="status">${who}</div>`;
     }
-    const mode = s.mode === 'practice' ? `🎓 Übung: ${esc((PRACTICE.find(p => p.id === s.cfg.practiceId) || {}).name || '')}` : s.mode === 'local' ? '👥 Lokale Partie' : `${CATEGORIES[s.cat].icon} ${s.tc.label} · ${s.rated ? 'Gewertet' : 'Ungewertet'}`;
+    const mode = s.mode === 'practice' ? `🎓 Übung: ${esc((PRACTICE.find(p => p.id === s.cfg.practiceId) || {}).name || '')}` : s.mode === 'local' ? '👥 Lokale Partie' : s.mode === 'coach' ? `🎓 Coach-Partie · Stufe ${s.bot.elo} · Ungewertet` : `${CATEGORIES[s.cat].icon} ${s.tc.label} · ${s.rated ? 'Gewertet' : 'Ungewertet'}`;
     head.innerHTML = `${txt}<div class="gp-mode">${mode}</div>`;
   }
 
@@ -604,7 +647,11 @@ function renderGame(app) {
     const el = $('.gp-bot', app);
     if (!s.bot) { el.style.display = 'none'; return; }
     const last = s.chat.filter(c => c.who === 'bot').slice(-1)[0];
-    el.innerHTML = `${avatarHTML(s.bot.avatar, s.bot.color, 'xl')}<div class="gp-bot-info"><div class="gp-bot-name">${esc(s.bot.name)} <span class="muted">(${s.bot.elo})</span></div>${last ? `<div class="bubble" key="${last.t}">${esc(last.text)}</div>` : ''}</div>`;
+    const canUndo = last && last.action === 'takeback' && s.status === 'playing' && s.moves.length - 1 - last.ply <= 1 && s.moves.length > last.ply;
+    el.classList.toggle('coach-mode', s.mode === 'coach');
+    el.innerHTML = `${avatarHTML(s.bot.avatar, s.bot.color, 'xl')}<div class="gp-bot-info"><div class="gp-bot-name">${esc(s.bot.name)} <span class="muted">(${s.bot.elo})</span></div>${last ? `<div class="bubble" key="${last.t}">${last.cls ? clsIconHTML(last.cls) + ' ' : ''}${esc(last.text)}${canUndo ? `<button class="bubble-btn" data-undo>↶ Zug zurücknehmen</button>` : ''}</div>` : ''}</div>`;
+    const ub = $('[data-undo]', el);
+    if (ub) ub.onclick = () => action('takeback');
   }
 
   function refreshActions() {
