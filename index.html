@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <title>Check-Mate – Schach üben gegen Bots (offline)</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♞</text></svg>">
+  <link rel="stylesheet" href="css/style.css?v=14">
+  <link rel="stylesheet" href="css/buttons3d.css?v=14">
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="logo" href="#home"><span class="logo-icon">♞</span><span class="logo-text">Check-<b>Mate</b></span></a>
+    <nav>
+      <a class="nav-item" data-route="home" href="#home"><span class="ni">🏠</span><span>Start</span></a>
+      <a class="nav-item" data-route="play" href="#play"><span class="ni">♟️</span><span>Spielen</span></a>
+      <a class="nav-item" data-route="game" href="#game"><span class="ni">⏱️</span><span>Aktuelle Partie</span></a>
+      <a class="nav-item" data-route="puzzles" href="#puzzles"><span class="ni">🧩</span><span>Rätsel</span></a>
+      <a class="nav-item" data-route="learn" href="#learn"><span class="ni">🎓</span><span>Lernen</span></a>
+      <a class="nav-item" data-route="analysis" href="#analysis"><span class="ni">🔍</span><span>Analyse</span></a>
+      <a class="nav-item" data-route="archive" href="#archive"><span class="ni">📁</span><span>Partien</span></a>
+      <a class="nav-item" data-route="profile" href="#profile"><span class="ni">📈</span><span>Profil</span></a>
+    </nav>
+    <div class="side-bottom">
+      <a class="nav-item" data-route="settings" href="#settings"><span class="ni">⚙️</span><span>Einstellungen</span></a>
+      <a class="side-profile" href="#profile"></a>
+      <div class="offline-badge">● Offline · kostenlos</div>
+    </div>
+  </aside>
+  <header class="topbar"><button class="menu-toggle" aria-label="Menü">☰</button><a class="logo" href="#home"><span class="logo-icon">♞</span><span class="logo-text">Check-<b>Mate</b></span></a></header>
+  <main id="app"></main>
+  <div id="modal-root"></div>
+  <div id="toast"></div>
+
+  <script src="js/chess.js?v=14"></script>
+  <script src="js/engine.js?v=14"></script>
+  <script src="js/avatars.js?v=14"></script>
+  <script src="js/data.js?v=14"></script>
+  <script src="js/puzzles.js?v=14"></script>
+  <script src="js/board.js?v=14"></script>
+  <script src="js/core.js?v=14"></script>
+  <script src="js/pages-game.js?v=14"></script>
+  <script src="js/pages-puzzles.js?v=14"></script>
+  <script src="js/pages-analysis.js?v=14"></script>
+  <script src="js/pages-home.js?v=14"></script>
+  <script src="js/extras.js?v=14"></script>
+  <script src="js/main.js?v=14"></script>
+</body>
+</html>

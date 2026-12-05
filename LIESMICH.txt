@@ -1,0 +1,31 @@
+CHECK-MATE – Schach üben gegen Bots (offline & kostenlos)
+========================================================
+
+STARTEN: Einfach "index.html" doppelklicken (Chrome, Edge oder Firefox).
+Kein Internet, kein Konto, keine Installation nötig.
+
+FUNKTIONEN
+- 15 Bots von 250 bis 2750 Elo, jeder mit eigenem Charakter und Spielstil
+- Gewertete Partien: eigene Elo-Wertung für Bullet, Blitz, Schnellschach und "Ohne Uhr"
+- Bedenkzeiten 1+0 bis 30+0 (mit Inkrement), oder ohne Uhr
+- Vorauszüge (Premoves) während der Bot nachdenkt
+- Zugbewertung live (optional): Symbol nach jedem Zug, ohne den besseren Zug zu verraten
+- Ungewertet: Tipps, Zug zurücknehmen, Bewertungsbalken
+- 331 Rätsel (von der Engine geprüft) mit eigener Rätsel-Wertung, Tagesrätsel, Themenfilter
+- Puzzle Rush (3 Min, 5 Min, Überleben)
+- Partie-Review: Genauigkeit, Zugbewertung (Brillant, Bester Zug, Ungenauigkeit, Fehler, Patzer …),
+  Bewertungsgraph, beste Fortsetzung, geschätzte Spielstärke
+- Analyse-Brett mit Engine, FEN- und PGN-Import/-Export
+- Lernen: Endspiel-Übungen (Damenmatt, Turmmatt, Lucena …) und Grundlagen
+- Partien-Archiv, Profil mit Wertungsverlauf, besiegte Bots, Statistiken
+- Zwei-Spieler-Modus an einem Gerät
+- 26 Erfolge (Achievements) mit Benachrichtigung, Tages-Serie, Konfetti bei Siegen
+- Koordinaten-Training: Felder blind finden in 30 Sekunden
+- 8 Brettfarben, 8 Figuren-Designs, Töne, Pfeile mit Rechtsklick (Shift/Alt/Strg = andere Farben)
+
+TASTATUR: ← → Züge durchblättern, ↑ ↓ Anfang/Ende, F = Brett drehen
+
+DATEN: Alles wird lokal im Browser gespeichert. Unter Einstellungen kannst du eine
+Sicherung speichern und wieder laden.
+
+Figurensatz „Turnier“ (cburnett) von Colin M. L. Burnett, Lizenz GPLv2+ / CC BY-SA 3.0.
