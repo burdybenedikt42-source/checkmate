@@ -21,6 +21,8 @@ FUNKTIONEN
 - Zwei-Spieler-Modus an einem Gerät
 - 26 Erfolge (Achievements) mit Benachrichtigung, Tages-Serie, Konfetti bei Siegen
 - Koordinaten-Training: Felder blind finden in 30 Sekunden
+- Gegen den Coach spielen: Coach Max bewertet und erklärt jeden deiner Züge
+- Chess.com-Import: beendete Partien per Benutzername laden (kein Passwort) und im Coach-Review auswerten
 - 8 Brettfarben, 8 Figuren-Designs, Töne, Pfeile mit Rechtsklick (Shift/Alt/Strg = andere Farben)
 
 TASTATUR: ← → Züge durchblättern, ↑ ↓ Anfang/Ende, F = Brett drehen
